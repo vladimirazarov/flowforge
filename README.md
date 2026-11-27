@@ -1,18 +1,51 @@
-# FlowForge
+<p align="center">
+  <img src="docs/images/logo.svg" width="96" alt="FlowForge logo: a glowing if-else control flow graph">
+</p>
 
-**Random control flow graph (CFG) generator that turns every graph into a compilable C program and test inputs for node, edge, edge-pair and prime path coverage.**
+<h1 align="center">FlowForge</h1>
 
-FlowForge builds synthetic software artifacts for software testing research and teaching: a structured control flow graph, the matching C source code, test paths for a chosen coverage criterion and concrete inputs that drive the program along each path. The inputs are found by symbolic execution with the [Z3](https://github.com/Z3Prover/z3) SMT solver, and every generated program is compiled and executed in the test suite to check that the code, the graph and the inputs agree.
+<p align="center">
+  <b>Forge random control flow graphs into compilable C programs with test inputs<br>for node, edge, edge-pair and prime path coverage.</b>
+</p>
 
-![FlowForge web UI tracing a test path through a generated control flow graph](docs/images/web-path-trace.png)
+<p align="center">
+  <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-ff5a1f?style=flat-square&labelColor=1a1613">
+  <img alt="Z3 SMT solver" src="https://img.shields.io/badge/solver-Z3-ff7a3d?style=flat-square&labelColor=1a1613">
+  <img alt="Coverage criteria" src="https://img.shields.io/badge/coverage-NC%20%7C%20EC%20%7C%20EPC%20%7C%20PPC-ffb04a?style=flat-square&labelColor=1a1613">
+  <img alt="Interfaces" src="https://img.shields.io/badge/interfaces-CLI%20%7C%20TUI%20%7C%20web-ffb04a?style=flat-square&labelColor=1a1613">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-8a817b?style=flat-square&labelColor=1a1613"></a>
+</p>
 
-Use it to:
+<p align="center">
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#example">Example</a> ·
+  <a href="#web-ui">Web UI</a> ·
+  <a href="#testing">Testing</a> ·
+  <a href="#known-limitations">Limitations</a>
+</p>
 
-- generate exercises on control flow graphs, cyclomatic complexity and coverage criteria (NC, EC, EPC, PPC) with known answers;
+<p align="center">
+  <img src="docs/images/demo.gif" width="100%" alt="FlowForge web UI: forging a program, inspecting nodes and tracing test paths through the control flow graph">
+</p>
+
+FlowForge builds synthetic software artifacts for software testing research and teaching: a structured **control flow graph (CFG)**, the matching **C source code**, **test paths** for a chosen coverage criterion and **concrete test inputs** that drive the program along each path. Inputs come from **symbolic execution with the [Z3](https://github.com/Z3Prover/z3) SMT solver**, and the test suite compiles and runs every generated program to check that the code, the graph and the inputs agree.
+
+**Use it to**
+
+- generate exercises on control flow graphs, cyclomatic complexity and coverage criteria with known answers;
 - produce benchmark programs with ground-truth test paths and inputs for test generation, symbolic execution or program analysis tools;
-- explore how structure (nesting, loops, branches) affects the number of paths and the difficulty of reaching them.
+- explore how nesting, loops and branches affect the number of paths and how hard they are to reach.
 
-FlowForge started as my bachelor's thesis project. It has a command-line interface, a terminal UI and a web UI.
+**Highlights**
+
+- **Graph, code and inputs agree.** C code is generated from the CFG node for node, and every input is checked by compiling and running the program.
+- **Honest about reachability.** Paths that no input can follow are reported as unreachable instead of getting inputs that go somewhere else.
+- **Reproducible.** The same seed always produces the same program.
+- **Tunable difficulty.** Complexity levels 1-4 control graph size, nesting depth and the number of parameters; the SHTV metric sets how much code goes into the nodes.
+- **Three interfaces.** A CLI for batch runs, a terminal UI for stepping through the stages, and a web UI for exploring the result.
+
+FlowForge started as my bachelor's thesis project.
 
 ## How it works
 
@@ -31,6 +64,47 @@ flowchart LR
 5. **Code and inputs.** C code is generated directly from the CFG, so it matches the graph node for node. Test inputs are found by symbolically executing each path (32-bit C integer semantics in Z3). When a path cannot be followed exactly, loops may run extra iterations; paths that no input can reach are reported as such instead of getting wrong inputs.
 
 ![Node selected in the web UI with its conditions and the matching lines of generated C code](docs/images/web-node-code.png)
+
+## Example
+
+`python -m src.cli pipeline --seed 6 --test-input-complexity 1 --coverage-criterion EC` produces this function (node id comments removed):
+
+```c
+int foo(int A) {
+    int result = 0;
+    int state_0 = 0;
+    int state_1 = 0;
+    int state_2 = 0;
+    while (A < -19) {
+        A = A + 2;
+        state_2 = 37;
+        state_1 = A - (-76);
+        state_2 = -23;
+        result = A + A;
+    }
+    for (int a = 0; A >= 69; a++) {
+        A = A - 1;
+        state_1 = -77;
+        state_0 = A * A;
+        state_0 = 78;
+    }
+    state_2 = -50;
+    result = A + A;
+    state_0 = 54;
+    state_1 = (A - A) * A;
+    return result;
+}
+```
+
+Edge coverage needs three test paths, and each gets an input:
+
+| Test path | What it covers | Input |
+|---|---|---|
+| skip both loops | `while` and `for` conditions false | `A = 0` |
+| one `while` iteration | `-20 + 2 = -18` leaves the first loop after exactly one pass | `A = -20` |
+| one `for` iteration | `69 - 1 = 68` leaves the second loop after exactly one pass | `A = 69` |
+
+The loop inputs are only right because the solver executes `A = A + 2` and `A = A - 1` symbolically; solving the conditions alone would pick values that loop many times.
 
 ## Getting started
 
@@ -73,6 +147,8 @@ python -m src.cli pipeline --seed 123 --test-input-complexity 2 --coverage-crite
 ```
 
 ### Web UI
+
+![Test path traced through a generated control flow graph in the web UI](docs/images/web-path-trace.png)
 
 The web UI (`web/`) talks to a small HTTP API (`src/api/`, standard library only).
 

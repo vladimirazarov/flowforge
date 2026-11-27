@@ -117,7 +117,7 @@ function Graph({ nodes, edges, focusNode, path, onHover, onSelect }) {
       nodesDraggable={false}
       elementsSelectable={false}
       minZoom={0.2}
-      maxZoom={2.5}
+      maxZoom={1.6}
       proOptions={{ hideAttribution: true }}
       onNodeMouseEnter={(_, n) => onHover(Number(n.id))}
       onNodeMouseLeave={() => onHover(null)}
