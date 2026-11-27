@@ -1,185 +1,172 @@
-# Welcome to FlowForge!
+# FlowForge
 
-FlowForge is a tool designed to generate synthetic software artifacts for testing purposes. Based on configurable parameters, it creates not just a Control Flow Graph (CFG), but also corresponding C source code, test paths with inputs, and various visualizations. You can easily adjust the complexity and structure of the generated artifacts. It comes with two ways to use it:
+**Random control flow graph (CFG) generator that turns every graph into a compilable C program and test inputs for node, edge, edge-pair and prime path coverage.**
 
-*   A **Command-Line Interface (CLI)** for running the whole generation process automatically.
-*   A **Terminal User Interface (TUI)** for stepping through the process manually.
+FlowForge builds synthetic software artifacts for software testing research and teaching: a structured control flow graph, the matching C source code, test paths for a chosen coverage criterion and concrete inputs that drive the program along each path. The inputs are found by symbolic execution with the [Z3](https://github.com/Z3Prover/z3) SMT solver, and every generated program is compiled and executed in the test suite to check that the code, the graph and the inputs agree.
 
-## What You'll Need
+![FlowForge web UI tracing a test path through a generated control flow graph](docs/images/web-path-trace.png)
 
-*   Python (Version 3.12.3 is recommended).
-*   Make sure you have `pip` (Python's package installer) and `venv` (for virtual environments).
+Use it to:
 
-## Getting Started (Installation)
+- generate exercises on control flow graphs, cyclomatic complexity and coverage criteria (NC, EC, EPC, PPC) with known answers;
+- produce benchmark programs with ground-truth test paths and inputs for test generation, symbolic execution or program analysis tools;
+- explore how structure (nesting, loops, branches) affects the number of paths and the difficulty of reaching them.
 
-1.  **Clone the Repository:**
-    Open your terminal or command prompt and run the following command to clone the FlowForge repository:
-    ```bash
-    git clone https://github.com/vladimirazarov/flowforge.git
-    ```
-    Then, navigate into the cloned directory:
-    ```bash
-    cd flowforge
-    ```
+FlowForge started as my bachelor's thesis project. It has a command-line interface, a terminal UI and a web UI.
 
-2.  **Set up a Virtual Environment (Recommended):**
-    This keeps the project's dependencies separate from your main Python setup.
-    ```bash
-    python -m venv .venv
-    source .venv/bin/activate  # On Linux/macOS
-    # On Windows, use: .venv\Scripts\activate
-    ```
-    You should see `(.venv)` appear at the start of your terminal prompt.
+## How it works
 
-3.  **Install Required Packages:**
-    This project uses `pyproject.toml` to define dependencies.
+```mermaid
+flowchart LR
+    A[Structure<br/>random structured CFG<br/>from if / if-else / while / for fragments] --> B[Test paths<br/>NC, EC, EPC or PPC<br/>coverage criterion]
+    B --> C[Conditions<br/>branch and loop conditions<br/>solved with Z3, loops made terminating]
+    C --> D[Operations<br/>statements added until the<br/>complexity target SHTV is met]
+    D --> E[Output<br/>C code, test inputs,<br/>diagrams, PDF report]
+```
 
-    **Preferred Method (using pip):**
-    The recommended way to install is using `pip` directly with the `pyproject.toml` file. This ensures you get the dependencies specified for the project.
-    ```bash
-    pip install .
-    ```
-    *Note: If you plan on making changes to the FlowForge code itself, install it in editable mode:* `pip install -e .`
+1. **Structure.** Fragments (`if`, `if-else`, `while`, `for`) are nested or chained until the graph reaches the target cyclomatic complexity. The result is always a structured (reducible) CFG.
+2. **Test paths.** Paths that satisfy the selected coverage criterion: node (NC), edge (EC), edge-pair (EPC) or prime path coverage (PPC).
+3. **Conditions.** Every branch and loop gets a condition over the function parameters. Conditions are adjusted until the test paths are satisfiable, and each loop gets an operation that guarantees termination (nested loops that move the same variable in opposite directions are handled).
+4. **Operations.** Assignments and arithmetic are added to the nodes until the program reaches its complexity target, measured by SHTV, a weighted complexity metric over node content, nesting, paths and variables.
+5. **Code and inputs.** C code is generated directly from the CFG, so it matches the graph node for node. Test inputs are found by symbolically executing each path (32-bit C integer semantics in Z3). When a path cannot be followed exactly, loops may run extra iterations; paths that no input can reach are reported as such instead of getting wrong inputs.
 
-    **(Alternative) Using Other Tools:**
-    If you use package managers like Poetry or PDM, you can typically use their own `install` commands (e.g., `poetry install` or `pdm install`).
+![Node selected in the web UI with its conditions and the matching lines of generated C code](docs/images/web-node-code.png)
 
-    **(Alternative) Using `requirements.txt`):**
-    A `requirements.txt` file is also provided for compatibility or in environments where `pip install .` might not be directly usable. If you prefer this method:
-    ```bash
-    pip install -r requirements.txt
-    ```
+## Getting started
 
-## Making it Your Own (Configuration)
+Requirements:
 
-You can tweak how FlowForge works by editing the `config.yaml` file in the main `software` directory. Inside, you can change things like:
+- Python 3.12 or newer, with `pip` and `venv`;
+- [Graphviz](https://graphviz.org/download/) (the `dot` executable) for diagrams. Without it the pipeline still runs, but diagrams are skipped;
+- `gcc` (or `cc`) to compile and run generated programs in tests and output validation;
+- [Node.js](https://nodejs.org/) 18+ only for building the web UI.
 
-*   The random starting point (`seed`)
-*   How complex the tests should be (`test_input_complexity`)
-*   Details about the graph structure (like nesting levels)
-*   The code coverage goal (`coverage_type`)
-*   ...and more!
+```bash
+git clone https://github.com/vladimirazarov/flowforge.git
+cd flowforge
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -e '.[dev]'
+```
 
-Check `config.yaml` for all the options.
+### Command line
 
-## Running FlowForge
+Run the whole pipeline with the settings from `config.yaml`:
 
-Make sure your virtual environment is active (`(.venv)` should be in your prompt)!
-
-You have two main ways to run the tool:
-
-### Option 1: The Quick Way (CLI)
-
-Use the command line (`src/cli.py`) if you want to run the entire CFG generation process from start to finish without stopping.
-
-**Simple Run:**
-
-Just run the pipeline with the settings from `config.yaml`:
 ```bash
 python -m src.cli pipeline
 ```
 
-**Handy Options:**
+Useful options:
 
-You can override settings from the command line:
+| Option | Meaning |
+|---|---|
+| `--seed 42` | Random seed; the same seed always produces the same program |
+| `--test-input-complexity 3` | Complexity level 1-4 (graph size, nesting, number of parameters) |
+| `--coverage-criterion EC` | `NC`, `EC`, `EPC` or `PPC` |
+| `--output-dir ./my_results` | Where to save the results (default: `output/run<N>`) |
+| `--upto generate` | Stop after a stage: `generate`, `paths`, `conditions`, `operations` |
+| `--log` | Detailed logging |
 
-*   Use a specific random seed: `--seed 42`
-*   Change complexity: `--test-input-complexity 3`
-*   Pick a coverage type: `--coverage-criterion EC`
-*   Save results somewhere else: `--output-dir ./my_results`
-*   Stop after a certain step: `--upto generate` (Steps: `generate`, `paths`, `conditions`, `operations`)
-*   See more detailed log messages: `--log`
-
-Example combining options:
 ```bash
-python -m src.cli pipeline --seed 123 --test-input-complexity 2 --log
+python -m src.cli pipeline --seed 123 --test-input-complexity 2 --coverage-criterion PPC
 ```
 
-### Option 2: Step-by-Step (TUI)
+### Web UI
 
-Use the terminal interface (`src/tui.py`) if you want to control each step of the pipeline yourself.
+The web UI (`web/`) talks to a small HTTP API (`src/api/`, standard library only).
 
-**Start the TUI:**
+```bash
+cd web && npm install && npm run build && cd ..
+python -m src.api
+```
+
+Open http://127.0.0.1:5050. Pick a seed, a complexity level and a coverage criterion and press **Forge program**, or press **Start over** to run the pipeline one stage at a time. Hover or click a node to see its conditions and the lines of C code it produced; click a test path to trace it through the graph. Links such as `/#path=3&tab=paths` or `/#node=8&tab=code` open a specific view.
+
+For frontend development, run `python -m src.api` and `npm run dev` (in `web/`) at the same time and open http://localhost:5173.
+
+![Fragment tree of the generated program next to the selected loop in the CFG](docs/images/web-fragments.png)
+
+### Terminal UI
+
 ```bash
 python -m src.tui
 ```
 
-**Inside the TUI, use these keys:**
+Keys: `r` reset, `g` generate structure, `f` find test paths, `c` build conditions, `o` build operations, `d` graph summary, `s` show C code, `p` list test paths, `x` show settings, `a` save outputs, `q` quit. Saving after each stage (`output/run1`, `output/run2`, ...) shows how the graph, the code and the paths grow.
 
-*   `r`: Start over (Reset CFG)
-*   `g`: Create the basic graph structure
-*   `f`: Figure out the test paths
-*   `c`: Build the conditions for graph edges
-*   `o`: Add operations to the graph nodes
-*   `d`: Show a summary of the current graph
-*   `s`: Display the generated C code (if available)
-*   `p`: List the test paths found
-*   `x`: Show the current settings from `config.yaml`
-*   `a`: Save everything (graph, code, etc.)
-*   `q`: Exit the TUI
+## Configuration
 
-Just follow the instructions on screen!
+`config.yaml` in the project root controls the generator. Most values have defaults derived from `test_input_complexity`:
 
-**Example TUI Workflow:**
+- `seed` and `test_input_complexity`;
+- `test_paths_finder.coverage_criterion`;
+- graph structure: target cyclomatic complexity, nesting probability, maximum nesting depth;
+- SHTV weights and decay factors;
+- value ranges, parameter names and allowed operators for conditions and operations;
+- developer options such as node id comments in the generated code.
 
-The TUI allows you to inspect the state of the CFG after each pipeline stage. Here's a sample workflow:
+## Outputs
 
-1.  **Start the TUI:**
-    ```bash
-    python -m src.tui
-    ```
-2.  **Reset:** Press `r` to create a fresh, empty CFG.
-3.  **Generate Structure:** Press `g` to build the random graph structure 
-4.  **Observe & Save (Optional):**
-    *   Press `d`, `s`, `p` to observe the initial structure.
-    *   Press `a` to save the current state (e.g., to `output/run1`).
-5.  **Find Paths:** Press `f` to run the path finding algorithm.
-6.  **Observe & Save (Optional):**
-    *   Press `d`, `s`, `p` to see the newly calculated test paths.
-    *   Press `a` to save this state (e.g., to `output/run2`).
-7.  **Build Conditions:** Press `c`. This assigns conditions to edges and tries to make paths workable.
-8.  **Observe & Save (Optional):**
-    *   Press `d`, `s`, `p` (check path details/formulas).
-    *   Press `a` to save this state (e.g., to `output/run3`).
-9.  **Build Operations:** Press `o`. This adds operations to nodes to meet complexity targets.
-10. **Observe Final State:**
-    *   Press `d` to see the final complexity metrics.
-    *   Press `s` to view the complete generated C code.
-    *   Press `p` to review the final test paths and their inputs.
-11. **Save Final:** Press `a` to save the final outputs (e.g., to `output/run4`).
-12. **Quit:** Press `q` to exit.
+Each run writes a directory (`output/run<N>` or `--output-dir`) with:
 
-This step-by-step approach, combined with saving in stages after stages, is useful for understanding how each part of the pipeline changes the CFG and the generated files. You can compare the contents of the `output/run<N>` directories to see how the diagrams, code, and path data "grow" at each step.
+| File | Content |
+|---|---|
+| `generated.c` | The C function whose control flow matches the CFG |
+| `test_paths.json` / `test_paths.txt` | Test paths, their node sequences, formulas and inputs |
+| `cfg.pdf`, `cfg.svg`, `fragment_forest.png` | Diagrams (need Graphviz) |
+| `summary.pdf` | Code, CFG diagram and test paths in one report |
+| `config.yaml` | The settings used for the run |
 
-## Where do the Outputs Go?
+`python -m src.utils.generate_tests <run dir>` turns a run into a pytest suite and a C harness that call the generated function with every test input.
 
-By default, all generated files are saved into an `output/run<N>` directory (where `<N>` is a run number like 1, 2, etc.) created within the main `software` directory where you run the tool. A typical run might produce files like:
+## Testing
 
-*   `cfg.pdf`: A visual representation of the Control Flow Graph.
-*   `fragment_forest.pdf`: A diagram of the internal structure used during generation.
-*   `generated.c`: The created C source code matching the CFG.
-*   `config.yaml`: A copy of the setting parameters used for the run.
-*   `test_paths.txt`: A human-readable list of the generated test paths, their node sequences, and effective formulas.
-*   `test_paths.json`: A structured JSON version of the test paths, including calculated test inputs.
-*   `summary.pdf`: A combined PDF report containing the code, CFG diagram and test paths.
-
-If you use the CLI, you can specify a different location using the `--output-dir` option (e.g., `python -m src.cli pipeline --output-dir ./my_custom_outputs`). Otherwise, both the CLI (without `--output-dir`) and the TUI's 'Save' command will create a new `output/run<N>` folder for the results.
-
-## Known Limitations
-
-*   **Complex CFGs:** For highly complex Control Flow Graphs, particularly those with deeply nested loops or detailed branching, the tool may occasionally struggle to generate all required operations. This can sometimes result in the generated C code (`generated.c`) being structurally or logically incomplete for these edge cases. It is connected with finding latching node and should be fixed inside fragment_forest.py codegen logic.
-*   **Prime Path Coverage (PPC) on Large Graphs:** For large graphs with significant nesting, the PPC coverage type might fail to generate workable test inputs. The current edge condition builder may not adequately handle limits introduced by paths entering and exiting multiple nested loops. This can lead to the generation of **invalid test inputs** for PPC on complex graphs. Potential solutions involve improving the edge condition building logic to better track state across loop boundaries, adding symbolic execution techniques, or limiting the use of input function parameters within conditions of deeply nested loops.
-
-## Utility Scripts (`src/scripts/`)
-
-This directory contains helper scripts for automating common tasks or analysis related to FlowForge. You are encouraged to add your own custom scripts here as needed!
-
-**Example:**
-
-*   `organize_summaries.py`: This script shows how to run the FlowForge pipeline automatically using the CLI for several specific settings defined within the script. After each run, it copies the *entire output directory* (e.g., `output/run<N>/`) to a final location (`../thesis/src/obrazky-figures/`), renaming the copied directory based on the setting used (e.g., `EPC_FINAL_3/`).
-
-To run this script (make sure your virtual environment is active):
 ```bash
-python src/scripts/organize_summaries.py
+python -m pytest -n auto
 ```
-Remember to check the script's contents for the exact settings and output paths it uses.
+
+The end-to-end tests generate programs for 10 seeds × 4 complexity levels × 4 coverage criteria, compile the generated C code with an instrumented trace and run every test input. They check that:
+
+- every CFG node appears exactly once in the generated code;
+- the code compiles and no test input runs forever;
+- every input executes all nodes of its test path.
+
+`python -m tests.report 1 16` prints aggregate numbers over more seeds (configurations run in parallel). For 240 configurations (seeds 1-15):
+
+| | Result |
+|---|---|
+| Programs with missing CFG nodes | 0 |
+| Programs whose inputs do not terminate | 0 |
+| Inputs that miss nodes of their path | 0 |
+| Test paths with inputs | 1376 of 1921 (1367 follow the path exactly, 9 need extra loop iterations) |
+| Test paths that no input can reach | 545 |
+
+## Known limitations
+
+- **Unreachable test paths.** Paths are chosen from the graph structure before operations exist, so some of them (mostly with loops, on large graphs and with PPC) cannot be executed by any input once the operations are in place. They are reported without inputs.
+- **Extra loop iterations.** If a path cannot be followed exactly, its inputs may let a loop run more iterations, which can visit other branches inside that loop. The path is still fully covered.
+- **Nested loops on the same variable.** When an inner loop moves the outer loop's variable the other way, the outer loop ends by assigning its exit value (for example `B = -3;` for `while (B > -3)`), so it runs one full iteration.
+- **Loop headers carry no operations.** Code in a loop header would have to run on every condition check, which a plain `while`/`for` header cannot express.
+- **Bounded search.** Inputs are searched within ±100 first and then over the full `int` range, with up to 10 extra loop iterations and a 5 s solver timeout per attempt.
+
+## Project layout
+
+```
+src/
+  builders/        structure (flow_builder), conditions (edge_cond_builder), operations (oper_builder)
+  core/            CFG, fragments, nodes, expressions and operations, test paths
+    cfg/codegen.py             structured C code generation from the CFG
+    paths/symbolic_executor.py Z3 symbolic execution of test paths
+  api/             HTTP API for the web UI
+  cli.py, tui.py   command-line and terminal interfaces
+  utils/           pipeline stages, output files, test harness generation
+web/               React + React Flow web UI
+tests/             end-to-end tests and the aggregate report
+```
+
+`src/scripts/organize_summaries.py` runs the pipeline for a set of settings and collects the outputs; check the script for the paths it uses.
+
+## License
+
+MIT

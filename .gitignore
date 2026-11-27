@@ -47,9 +47,9 @@ mypy.ini
 py.typed
 .pylintrc
 class_diagram.puml
-package-lock.json
+/package-lock.json
 pyrightconfig.json
-package.json
+/package.json
 pyvenv.cfg
 doc/code_gen.md
 doc/design.txt
@@ -58,3 +58,7 @@ doc/learning_git.md
 doc/projekt-01-kapitoly-chapters.md
 doc/terminology.md
 doc/z3.md
+
+# Web UI
+web/node_modules/
+web/dist/

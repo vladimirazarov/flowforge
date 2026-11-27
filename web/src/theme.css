@@ -1,0 +1,60 @@
+/*
+ * Forge theme: everything is dark iron, heat is the only colour.
+ * One accent ramp, from a dull ember to white-hot metal. Use the ramp to
+ * express intensity (selection, complexity, the active path), never decoration.
+ */
+:root {
+  --bg: #0b0908;
+  --bg-deep: #070605;
+  --panel: #12100e;
+  --surface: #1a1613;
+  --surface-hi: #231d19;
+  --line: #2b2420;
+  --line-soft: #1f1a17;
+
+  --text: #ede5dd;
+  --text-dim: #a39a92;
+  --text-mute: #6d655f;
+
+  /* Heat ramp */
+  --ember: #8a2a0c;      /* cooling metal */
+  --heat: #ff5a1f;       /* main accent: the forge */
+  --heat-soft: #ff7a3d;
+  --amber: #ffb04a;      /* hotter */
+  --white-hot: #ffe7c7;  /* hottest, used sparingly */
+
+  --heat-a10: rgb(255 90 31 / 0.10);
+  --heat-a20: rgb(255 90 31 / 0.20);
+  --heat-a35: rgb(255 90 31 / 0.35);
+  --heat-a60: rgb(255 90 31 / 0.60);
+
+  --danger: #ff4d4d;
+
+  --font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  --sidebar-w: 280px;
+  --panel-w: 420px;
+
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+}
+
+button { font: inherit; color: inherit; }
+
+::selection { background: var(--heat-a35); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
