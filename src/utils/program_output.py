@@ -486,7 +486,11 @@ class ProgramOutput:
                 dot.edge(u, v, style='invis', constraint='false')
 
         output_png_path = self.output_dir / "fragment_forest.png"
-        dot.render(outfile=str(output_png_path), format='png', view=False, cleanup=True)
+        try:
+            dot.render(outfile=str(output_png_path), format='png', view=False, cleanup=True)
+        except graphviz.ExecutableNotFound:
+            logger.error("Graphviz 'dot' executable not found; skipping fragment forest image. Install Graphviz to get diagrams.")
+            return None
         return output_png_path
 
     def _generate_pdf_outputs(self):

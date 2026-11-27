@@ -1,4 +1,5 @@
 from __future__ import annotations
+import itertools
 import os
 import sys
 import subprocess
@@ -6,8 +7,12 @@ from loguru import logger
 from typing import Optional, List
 
 from src.core.cfg.cfg import CFG
+from src.core.fragments import cfg_fragment
+from src.core.nodes import cfg_basic_block_node
+from src.core.paths import cfg_test_path
 from src.builders.flow_builder.flow_builder import FlowBuilder
 from src.core.paths.test_paths_finder import find_and_set_test_paths
+from src.core.paths.symbolic_executor import solve_all_paths
 from src.builders.edge_cond_builder.edge_cond_builder import EdgeCondBuilder
 from src.builders.edge_cond_builder.expression_random_factory import ExpressionRandomFactory
 from src.builders.oper_builder.complexity_tuner import ComplexityTuner
@@ -45,12 +50,26 @@ def run_command(cmd_list: List[str]) -> bool:
         logger.error(f"An unexpected error occurred executing {cmd_str}: {e}")
         return False
 
+def reset_id_counters() -> None:
+    """Restart the global node, fragment and test path id counters
+
+    Ids feed into hashing, so set iteration order (and the random choices made
+    while walking those sets) depends on them. Restarting them makes every run
+    with the same seed produce the same program, regardless of earlier runs in
+    the same process
+    """
+    cfg_basic_block_node._id_counter = itertools.count()
+    cfg_fragment._next_fragment_id = itertools.count()
+    cfg_test_path._test_path_id_counter = itertools.count()
+
+
 def reset_cfg() -> CFG:
     """Initialize a new CFG with an entry node
 
     Returns:
         CFG: The newly initialized CFG object
     """
+    reset_id_counters()
     logger.info("Initializing new CFG...")
     cfg = CFG()
     cfg.init_entry_node()
@@ -124,27 +143,13 @@ def build_conditions(cfg: CFG, app_config: AppConfig) -> bool:
     if not edge_cond_builder.build_conditions():
         return False
 
-    feasible = infeasible = inputs_generated = 0
-    
     for path in cfg.test_paths:
-        if path.check_feasibility_and_find_inputs():
-            feasible += 1
-            if path.test_inputs:
-                inputs_generated += 1
-        else:
-            infeasible += 1
-    
-    logger.info(f"Inputs: {len(cfg.test_paths)} paths, {feasible} feasible, {inputs_generated} with inputs")
-    
-    display_inputs = 0
-    for path in cfg.test_paths:
-        if len(path.nodes) == len(set(path.nodes)):
-            result = path.generate_inputs_for_display()
-            if result is not None:
-                path.test_inputs = result
-                display_inputs += 1
-    
-    logger.info(f"Display inputs for {display_inputs} non-loopy paths")
+        path.check_feasibility_and_find_inputs()
+    # Loop termination operations already change values along paths: solve with them
+    solve_all_paths(cfg)
+
+    with_inputs = sum(1 for path in cfg.test_paths if path.test_inputs)
+    logger.info(f"Inputs: {len(cfg.test_paths)} paths, {with_inputs} with inputs")
     return True
 
 
@@ -170,6 +175,8 @@ def build_operations(cfg: CFG, app_config: AppConfig) -> bool:
 
     tuner = ComplexityTuner(cfg, app_config=app_config)
     tuner.tune_complexity()
+    # Operations change variable values along each path: re-derive the inputs
+    solve_all_paths(cfg)
     logger.info(f"SHTV: {cfg.shtv:.2f}/{cfg.max_shtv:.2f}")
     return True
 

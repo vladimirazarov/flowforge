@@ -23,16 +23,16 @@ Note:
 Depends on: `CFG`, `LoopAnalysisInfo`, `OperationsBuilder`, `AppConfig`
 """
 
-from typing import Optional, Set, cast, List, Tuple
+from typing import Dict, Optional, Set, cast, List, Tuple
 from dataclasses import dataclass, field
 from loguru import logger
 
 from src.core.cfg.cfg import CFG
 from src.core.nodes.cfg_basic_block_node import CFGBasicBlockNode
-from src.core.cfg_content.expression import Expression, ArithmeticExpression, Constant, VariableExpression
+from src.core.cfg_content.expression import Expression, ArithmeticExpression, ComparisonExpression, Constant, VariableExpression
 from src.core.cfg_content.variable import Variable, VariableType
 from src.core.cfg_content.operation import Operation, ArithmeticOperation
-from src.core.cfg_content.operator import ArithmeticOperator
+from src.core.cfg_content.operator import ArithmeticOperator, ComparisonOperator
 from src.builders.oper_builder.operations_random_factory import OperationsBuilder
 from src.config.config import AppConfig
 from src.utils.logging_helpers import print_loop_termination_summary
@@ -88,68 +88,99 @@ class LoopTerminator:
             return
 
         processed_latch_nodes: Set[CFGBasicBlockNode] = set()
-        processed_loops_count = 0
         added_assignments: List[Tuple[int, str]] = []
+        # Per loop: termination variable and direction (+1/-1), or None when the
+        # loop terminates by assigning its exit boundary instead of stepping
+        decided: Dict[CFGBasicBlockNode, Tuple[Variable, Optional[int]]] = {}
 
-        for loop_header, info_dict in loop_analysis_info.items():
-            processed_loops_count += 1
-            logger.debug(f"Processing loop header {loop_header.node_id} from analysis info.")
-
+        # Innermost loops first: a nested loop always has a smaller body than the loop around it
+        headers = sorted(
+            loop_analysis_info,
+            key=lambda h: (len(loop_analysis_info[h].get('body') or ()), h.node_id),
+        )
+        for loop_header in headers:
+            info_dict = loop_analysis_info[loop_header]
             raw_latch_nodes = info_dict.get('latch_nodes')
-            if not isinstance(raw_latch_nodes, set):
-                 logger.warning(f"  Loop {loop_header.node_id}: 'latch_nodes' in analysis info is not a set (type: {type(raw_latch_nodes)}). Skipping.")
-                 continue
-            latch_nodes: Set[CFGBasicBlockNode] = cast(Set[CFGBasicBlockNode], raw_latch_nodes)
-            if not latch_nodes:
-                logger.warning(f"  Loop {loop_header.node_id}: No latch nodes found in analysis info. Skipping.")
+            if not isinstance(raw_latch_nodes, set) or not raw_latch_nodes:
+                logger.warning(f"Loop {loop_header.node_id}: no latch nodes in analysis info. Skipping.")
                 continue
-
-            logger.debug(f"  Latch nodes for header {loop_header.node_id}: {[l.node_id for l in latch_nodes]}")
+            latch_nodes = sorted(cast(Set[CFGBasicBlockNode], raw_latch_nodes), key=lambda n: n.node_id)
 
             continuation_condition = self._get_loop_continuation_condition(loop_header)
             if continuation_condition is None:
-                 logger.warning(f"Loop {loop_header.node_id}: Could not determine continuation condition via _get_loop_continuation_condition. Skipping.")
-                 continue
-
+                logger.warning(f"Loop {loop_header.node_id}: no continuation condition. Skipping.")
+                continue
             loop_variables = continuation_condition.get_variables()
-            if not loop_variables:
-                 logger.warning(f"Loop {loop_header.node_id}: Condition '{continuation_condition.to_c()}' has no variables. Cannot guarantee termination.")
-                 continue
-            logger.debug(f"Loop {loop_header.node_id}: Variables in condition: {[v.name for v in loop_variables]}")
-
             target_variable = self._select_termination_variable(loop_variables)
             if target_variable is None:
-                 logger.error(f"Loop {loop_header.node_id}: Could not select a target variable from {loop_variables}. Skipping.")
-                 continue
+                logger.warning(f"Loop {loop_header.node_id}: condition '{continuation_condition.to_c()}' has no variables. Cannot guarantee termination.")
+                continue
 
+            latch_ops: List[Tuple[CFGBasicBlockNode, Operation]] = []
             for latch_node in latch_nodes:
                 if latch_node in processed_latch_nodes:
-                    logger.trace(f"Latch node {latch_node.node_id} already processed (likely shared by nested loops). Skipping duplicate termination op.")
                     continue
-
-                logger.debug(f"Loop {loop_header.node_id}: Adding termination op targeting '{target_variable.name}' to latch node {latch_node.node_id}")
-                terminating_op = self.operation_factory.create_loop_breaking_operation(
+                op = self.operation_factory.create_loop_breaking_operation(
                     target_variable=target_variable,
                     loop_condition=continuation_condition
                 )
+                if op is None:
+                    logger.warning(f"Loop {loop_header.node_id}: failed to create termination op on node {latch_node.node_id}.")
+                    continue
+                latch_ops.append((latch_node, op))
+            if not latch_ops:
+                continue
 
-                if terminating_op:
-                    self._add_operation_to_node(latch_node, terminating_op)
-                    added_assignments.append((latch_node.node_id, terminating_op.to_c()))
+            direction = 1 if self._extract_step_from_operation(latch_ops[0][1], target_variable) > 0 else -1
+            body = info_dict.get('body') or set()
+            # A nested loop that moves the same variable the other way (or resets it) would
+            # undo this loop's progress on every iteration and the loop would never end
+            conflicting = [
+                inner for inner, (var, inner_direction) in decided.items()
+                if inner in body and var == target_variable and inner_direction != direction
+            ]
+            if conflicting:
+                exit_ops = [(latch, self._create_exit_assignment(target_variable, continuation_condition))
+                            for latch, _ in latch_ops]
+                if all(op is not None for _, op in exit_ops):
+                    logger.debug(f"Loop {loop_header.node_id}: nested loops {[h.node_id for h in conflicting]} move "
+                                 f"'{target_variable.name}' the other way; terminating by exit assignment.")
+                    latch_ops = cast(List[Tuple[CFGBasicBlockNode, Operation]], exit_ops)
+                    direction = None
+            decided[loop_header] = (target_variable, direction)
 
-                    crit_vars_set = info_dict.setdefault('critical_termination_vars', set())
-                    if isinstance(crit_vars_set, set):
-                        cast(Set[Variable], crit_vars_set).add(target_variable)
-                        logger.trace(f"  Marked '{target_variable.name}' as critical for loop {loop_header.node_id}")
-                    else:
-                        logger.warning(f"  Loop {loop_header.node_id}: 'critical_termination_vars' in analysis info was not a set (type: {type(crit_vars_set)}). Cannot mark variable.")
+            for latch_node, terminating_op in latch_ops:
+                self._add_operation_to_node(latch_node, terminating_op)
+                added_assignments.append((latch_node.node_id, terminating_op.to_c()))
+                processed_latch_nodes.add(latch_node)
+            crit_vars_set = info_dict.setdefault('critical_termination_vars', set())
+            if isinstance(crit_vars_set, set):
+                cast(Set[Variable], crit_vars_set).add(target_variable)
 
-                    processed_latch_nodes.add(latch_node)
-                else:
-                     logger.warning(f"Loop {loop_header.node_id}: Operation factory failed to create termination op for var '{target_variable.name}' on node {latch_node.node_id}.")
-
-        logger.info(f"Loop termination process completed processing {processed_loops_count} loops from cfg.analysis.")
+        logger.info(f"Loop termination process completed for {len(decided)} loops.")
         print_loop_termination_summary(added_assignments)
+
+    def _create_exit_assignment(self, var: Variable, condition: Expression) -> Optional[Operation]:
+        """Create `var = c` where c is the closest value that makes `condition` false
+
+        Only handles `var <op> constant` comparisons; returns None otherwise
+        """
+        if not (isinstance(condition, ComparisonExpression)
+                and isinstance(condition.left, VariableExpression)
+                and condition.left.variable == var
+                and isinstance(condition.right, Constant)
+                and isinstance(condition.right.value, int)):
+            return None
+        bound = condition.right.value
+        exit_values = {
+            ComparisonOperator.GREATER: bound,
+            ComparisonOperator.GREATER_EQUAL: bound - 1,
+            ComparisonOperator.LESS: bound,
+            ComparisonOperator.LESS_EQUAL: bound + 1,
+        }
+        if condition.operator not in exit_values:
+            return None
+        return ArithmeticOperation(var, Constant(exit_values[condition.operator]), ArithmeticOperator.ASSIGN)
 
     def _get_loop_continuation_condition(self, header: CFGBasicBlockNode) -> Optional[Expression]:
         """Helper to find the loop continuation condition directly from the header jump node

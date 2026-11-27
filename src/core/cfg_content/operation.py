@@ -19,7 +19,15 @@ from typing import Any, Optional, Set
 import z3
 from loguru import logger
 
-from src.core.cfg_content.expression import Expression, Constant
+from src.core.cfg_content.expression import Expression, Constant, VariableExpression
+
+
+def _operand_c(expression: Expression) -> str:
+    """C code for an expression used as the right operand of `var op expr`"""
+    code = expression.to_c()
+    if isinstance(expression, (Constant, VariableExpression)):
+        return code
+    return f"({code})"
 from src.core.cfg_content.operator import ArithmeticOperator, LogicalOperator, UnaryOperator
 from src.core.cfg_content.variable import Variable
 
@@ -249,7 +257,9 @@ class ArithmeticOperation(Operation):
 
         if self.operator == ArithmeticOperator.ASSIGN:
             return f"{var_c} = {expr_c};"
-        elif self.operator == ArithmeticOperator.ADD:
+        # `x = x - (a - b)` must keep the parentheses to mean what the operation models
+        expr_c = _operand_c(self.expression)
+        if self.operator == ArithmeticOperator.ADD:
             return f"{var_c} = {var_c} + {expr_c};"
         elif self.operator == ArithmeticOperator.SUB:
             return f"{var_c} = {var_c} - {expr_c};"
@@ -363,7 +373,7 @@ class LogicalOperation(Operation):
     def to_c(self) -> str:
         """Convert this logical operation to C code"""
         var_c = self.variable.to_c()
-        expr_c = self.expression.to_c()
+        expr_c = _operand_c(self.expression)
 
         if self.operator == LogicalOperator.AND:
             return f"{var_c} = {var_c} && {expr_c};"
@@ -619,6 +629,9 @@ class DeclarationOperation(Operation):
     def to_c(self) -> str:
         """Convert to C declaration statement"""
         c_type = self.variable.type.value if self.variable.type else "int"
+        if self.expression is not None:
+            # Always initialize: later operations may read the variable before assigning it
+            return f"{c_type} {self.variable.to_c()} = {self.expression.to_c()};"
         return f"{c_type} {self.variable.to_c()};"
 
     def __eq__(self, other: Any) -> bool:

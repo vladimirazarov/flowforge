@@ -256,7 +256,10 @@ class ComplexityTuner:
         Returns:
             Tuple[int, int, float]: Number of operations added, attempts made, final SHTV
         """
-        all_nodes = [node for node in self.cfg.graph.nodes()]
+        # Loop headers are skipped: their code would have to run on every condition
+        # check, which cannot be expressed as a plain while/for header in C
+        loop_headers = set(self.cfg.analysis.get_loop_info().keys()) if self.cfg.analysis else set()
+        all_nodes = [node for node in self.cfg.graph.nodes() if node not in loop_headers]
 
         ops_added = 0
         attempts = 0

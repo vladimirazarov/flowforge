@@ -507,7 +507,7 @@ def print_cfg_rich(cfg: 'CFG') -> None:
                 except KeyError:
                      print(f"DEBUG RENDER: Edge {node.node_id}->{succ_node.node_id} not found in graph.edges during rendering?")
 
-                prefix_label_part = f"\[{retrieved_label}] " if retrieved_label else "" 
+                prefix_label_part = f"\\[{retrieved_label}] " if retrieved_label else "" 
                 next_edge_prefix = f"{prefix_label_part}-> "
                 render_node_recursive(succ_node, current_branch, next_edge_prefix)
 

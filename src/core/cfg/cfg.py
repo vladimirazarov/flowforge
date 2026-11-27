@@ -228,12 +228,10 @@ class CFG:
     @property
     def code(self) -> str:
         """
-        Generate code from the fragment forest if available
+        Generate structured C code by walking the CFG
         """
-        if self.fragment_forest is None:
-            logger.warning("Cannot generate code: FragmentForest is not initialized")
-            return ""
-        return self.fragment_forest.generate_code(self.context)
+        from src.core.cfg.codegen import generate_c_code
+        return generate_c_code(self, self.context)
 
     def add_node(self, node: CFGBasicBlockNode) -> None:
         """
