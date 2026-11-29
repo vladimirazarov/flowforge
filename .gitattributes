@@ -1,0 +1,2 @@
+# Prebuilt web UI: committed so that running FlowForge does not need Node.js
+web/dist/** -text linguist-generated

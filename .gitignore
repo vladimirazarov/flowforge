@@ -61,4 +61,6 @@ doc/z3.md
 
 # Web UI
 web/node_modules/
-web/dist/
+
+# Environment created by run.py
+.flowforge/

@@ -36,6 +36,14 @@ __license__ = "MIT"
 STAGES = ["generate", "paths", "conditions", "operations"]
 CRITERIA = ["NC", "EC", "EPC", "PPC"]
 WEB_DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
+# Explicit, because on Windows mimetypes reads the registry, which may map .js to
+# text/plain, and browsers refuse to run such a script as a module
+CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+}
 NODE_MARKER = re.compile(r"^\s*/\* Node ID: (\d+) \*/\s*$")
 
 
@@ -216,8 +224,8 @@ class Handler(BaseHTTPRequestHandler):
     def _with_session(self, action: Callable[[], None]) -> None:
         with SESSION.lock:
             try:
-                # The pipeline prints rich tables to stdout; keep the server output clean
-                with contextlib.redirect_stdout(io.StringIO()):
+                # The pipeline prints rich tables; keep the server output clean
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                     action()
                     state = _state(SESSION)
             except ValueError as e:
@@ -261,7 +269,9 @@ class Handler(BaseHTTPRequestHandler):
             target = WEB_DIST / "index.html"  # single-page app fallback
         body = target.read_bytes()
         self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", mimetypes.guess_type(target.name)[0] or "application/octet-stream")
+        content_type = (CONTENT_TYPES.get(target.suffix) or mimetypes.guess_type(target.name)[0]
+                        or "application/octet-stream")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         # Built assets have content hashes in their names; the page itself must always be fresh
         hashed = target.parent.name == "assets"

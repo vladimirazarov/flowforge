@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="#getting-started">Getting started</a> ·
+  <a href="#quick-start">Quick start</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#example">Example</a> ·
   <a href="#web-ui">Web UI</a> ·
@@ -30,6 +30,24 @@
 </p>
 
 FlowForge builds synthetic software artifacts for software testing research and teaching: a structured **control flow graph (CFG)**, the matching **C source code**, **test paths** for a chosen coverage criterion and **concrete test inputs** that drive the program along each path. Inputs come from **symbolic execution with the [Z3](https://github.com/Z3Prover/z3) SMT solver**, and the test suite compiles and runs every generated program to check that the code, the graph and the inputs agree.
+
+## Quick start
+
+With Python 3 installed (macOS and Linux; on Windows replace `python3` with `py`):
+
+```bash
+git clone https://github.com/vladimirazarov/flowforge.git
+cd flowforge
+python3 run.py
+```
+
+The web UI opens in your browser. The first start sets everything up inside the repository folder (`.flowforge/`), which takes about a minute, or a few if a newer Python has to be downloaded; later starts take about a second. Node.js, a compiler and Graphviz are not needed. Options: `--port 8080`, `--no-browser`.
+
+Prefer Docker? Run this instead and open http://127.0.0.1:5050 (set `FLOWFORGE_PORT` to use another port):
+
+```bash
+docker compose up
+```
 
 **Use it to**
 
@@ -108,12 +126,14 @@ The loop inputs are only right because the solver executes `A = A + 2` and `A = 
 
 ## Getting started
 
+To try the web UI, use the [quick start](#quick-start). For the command line, the terminal UI or development, install FlowForge into a virtual environment.
+
 Requirements:
 
 - Python 3.12 or newer, with `pip` and `venv`;
 - [Graphviz](https://graphviz.org/download/) (the `dot` executable) for diagrams. Without it the pipeline still runs, but diagrams are skipped;
 - `gcc` (or `cc`) to compile and run generated programs in tests and output validation;
-- [Node.js](https://nodejs.org/) 18+ only for building the web UI.
+- [Node.js](https://nodejs.org/) 18+ only for changing the web UI.
 
 ```bash
 git clone https://github.com/vladimirazarov/flowforge.git
@@ -153,13 +173,12 @@ python -m src.cli pipeline --seed 123 --test-input-complexity 2 --coverage-crite
 The web UI (`web/`) talks to a small HTTP API (`src/api/`, standard library only).
 
 ```bash
-cd web && npm install && npm run build && cd ..
-python -m src.api
+python run.py          # or, in an installed environment: python -m src.api
 ```
 
-Open http://127.0.0.1:5050. Pick a seed, a complexity level and a coverage criterion and press **Forge program**, or press **Start over** to run the pipeline one stage at a time. Hover or click a node to see its conditions and the lines of C code it produced; click a test path to trace it through the graph. Links such as `/#path=3&tab=paths` or `/#node=8&tab=code` open a specific view.
+Pick a seed, a complexity level and a coverage criterion and press **Forge program**, or press **Start over** to run the pipeline one stage at a time. Hover or click a node to see its conditions and the lines of C code it produced; click a test path to trace it through the graph. Links such as `/#path=3&tab=paths` or `/#node=8&tab=code` open a specific view.
 
-For frontend development, run `python -m src.api` and `npm run dev` (in `web/`) at the same time and open http://localhost:5173.
+For frontend development, run `python -m src.api` and `npm run dev` (in `web/`) at the same time and open http://localhost:5173. The built UI in `web/dist` is committed so that running FlowForge does not need Node.js; after changing the UI, run `npm ci && npm run build` in `web/` and commit the result.
 
 ![Fragment tree of the generated program next to the selected loop in the CFG](docs/images/web-fragments.png)
 
@@ -229,6 +248,8 @@ The end-to-end tests generate programs for 10 seeds × 4 complexity levels × 4 
 ## Project layout
 
 ```
+run.py             one-command setup and start of the web UI
+Dockerfile, compose.yaml
 src/
   builders/        structure (flow_builder), conditions (edge_cond_builder), operations (oper_builder)
   core/            CFG, fragments, nodes, expressions and operations, test paths

@@ -1,0 +1,6 @@
+services:
+  flowforge:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:${FLOWFORGE_PORT:-5050}:5050"
